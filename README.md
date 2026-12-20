@@ -5,7 +5,7 @@
 ## 快速使用
 
 ```bash
-cd ~/workdir/workboard/notes_browser
+cd ~/workdir/workboard/apps/notes_browser
 ./service.sh start     # 后台启动（推荐）
 ./service.sh stop
 ./service.sh restart

@@ -734,6 +734,26 @@
     }
   }
 
+  function hapDownloader() {
+    const native = window.MyBoardNative;
+    if (native && typeof native.downloadFile === "function") return native;
+    return null;
+  }
+
+  async function waitNativeDownload(native, started) {
+    if (started && typeof started.then === "function") {
+      return await started;
+    }
+    const begin = Date.now();
+    while (Date.now() - begin < 10 * 60 * 1000) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (typeof native.getDownloadState !== "function") break;
+      const state = native.getDownloadState();
+      if (state === "ok" || state === "cancelled" || state === "error") return state;
+    }
+    throw new Error("下载超时");
+  }
+
   async function downloadSelected() {
     if (!state.selectedPath || state.selectedType !== "file") {
       showStatus("请先选中要下载的文件", "error", 5000);
@@ -742,7 +762,28 @@
     try {
       await flushSave();
       const path = state.selectedPath;
-      const res = await fetch(`/api/download?path=${encodeURIComponent(path)}`);
+      const filename = baseName(path);
+      const downloadPath = `/api/download?path=${encodeURIComponent(path)}`;
+      const native = hapDownloader();
+      if (native) {
+        showStatus(`正在下载 ${filename}…`, "ok", 0);
+        const started = native.downloadFile(
+          new URL(downloadPath, window.location.href).href,
+          filename,
+        );
+        showStatus("请在保存框中确认保存位置", "ok", 0);
+        const result = await waitNativeDownload(native, started);
+        if (result === "cancelled") {
+          showStatus("已取消保存", "ok", 4000);
+          return;
+        }
+        if (result === "error") {
+          throw new Error("保存失败");
+        }
+        showStatus(`已下载 ${filename}`, "ok", 5000);
+        return;
+      }
+      const res = await fetch(downloadPath);
       if (!res.ok) {
         let detail = res.statusText || "request failed";
         try {
@@ -759,11 +800,12 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = baseName(path);
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      showStatus(`已开始下载 ${filename}`, "ok", 4000);
     } catch (err) {
       showStatus(`下载失败: ${err.message}`, "error", 8000);
     }
